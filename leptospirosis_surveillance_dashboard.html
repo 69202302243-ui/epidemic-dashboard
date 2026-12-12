@@ -1,0 +1,1448 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเฝ้าระวังและวิเคราะห์ข้อมูลผู้ป่วยโรคฉี่หนู (Leptospirosis Dashboard)</title>
+    
+    <!-- Google Fonts: Prompt & Sarabun สำหรับภาษาไทยที่อ่านง่ายและทันสมัย -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome สำหรับไอคอน -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- SheetJS (xlsx) สำหรับอ่านไฟล์ Excel (.xlsx, .xls, .csv) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <!-- Chart.js สำหรับสร้างกราฟแบบ Interactive -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Sarabun', 'sans-serif'],
+                        heading: ['Prompt', 'sans-serif'],
+                    },
+                    colors: {
+                        medical: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            700: '#0f766e',
+                            800: '#115e59',
+                            900: '#134e4a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+        }
+        h1, h2, h3, h4, .font-heading {
+            font-family: 'Prompt', sans-serif;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .drag-active {
+            border-color: #0d9488 !important;
+            background-color: #f0fdfa !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Toast Notification (แทนการใช้ alert) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-gradient-to-r from-teal-800 via-teal-700 to-emerald-700 text-white shadow-lg sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white/15 p-2.5 rounded-xl backdrop-blur-sm border border-white/20">
+                        <i class="fa-solid fa-staff-snake text-2xl text-teal-200"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">
+                            ระบบเฝ้าระวังโรคฉี่หนู (Leptospirosis Dashboard)
+                        </h1>
+                        <p class="text-xs sm:text-sm text-teal-100 flex items-center gap-2">
+                            <span id="dataSourceBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                                <i class="fa-solid fa-database mr-1.5"></i> กำลังแสดงข้อมูลตัวอย่าง (Sample Data)
+                            </span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Action Buttons สำหรับ Excel และ GitHub -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="downloadSampleExcel()" class="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium rounded-lg border border-white/20 transition flex items-center gap-1.5" title="ดาวน์โหลดไฟล์ต้นแบบ Excel เพื่อดูโครงสร้าง">
+                        <i class="fa-solid fa-file-excel text-emerald-300"></i>
+                        <span>ไฟล์ตัวอย่าง (.xlsx)</span>
+                    </button>
+                    <button onclick="exportFilteredDataToExcel()" class="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium rounded-lg border border-white/20 transition flex items-center gap-1.5" title="ส่งออกข้อมูลที่กรองแล้วเป็น Excel">
+                        <i class="fa-solid fa-file-export text-sky-300"></i>
+                        <span>Export ข้อมูล</span>
+                    </button>
+                    <button onclick="downloadHtmlForGithub()" class="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-semibold text-xs sm:text-sm rounded-lg shadow-md transition flex items-center gap-1.5" title="ดาวน์โหลดไฟล์ index.html พร้อมข้อมูลปัจจุบันสำหรับอัปโหลดขึ้น GitHub Pages">
+                        <i class="fa-brands fa-github text-base"></i>
+                        <span>โหลดไฟล์ index.html (GitHub)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Section 1: อัปโหลดไฟล์ Excel & การจัดการคอลัมน์ -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <!-- Dropzone -->
+                <div class="lg:col-span-5">
+                    <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-teal-500 transition cursor-pointer bg-slate-50/50 relative">
+                        <input type="file" id="excelFileInput" accept=".xlsx, .xls, .csv" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <div class="space-y-2 pointer-events-none">
+                            <div class="w-12 h-12 rounded-full bg-teal-100 text-teal-600 flex items-center justify-center mx-auto text-xl">
+                                <i class="fa-solid fa-cloud-arrow-up"></i>
+                            </div>
+                            <h3 class="font-heading font-semibold text-slate-700 text-base">อัปโหลดไฟล์ Excel ผู้ป่วยโรคฉี่หนู</h3>
+                            <p class="text-xs text-slate-500">ลากไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์ (.xlsx, .xls, .csv)</p>
+                            <p id="uploadedFileName" class="text-xs font-medium text-teal-600 hidden pt-1"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Column Mapping & Sheet Selector -->
+                <div class="lg:col-span-7 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-sliders text-teal-600"></i>
+                            <h3 class="font-heading font-semibold text-slate-800 text-sm sm:text-base">ตั้งค่าการจับคู่คอลัมน์ (Column Mapping)</h3>
+                        </div>
+                        <div id="sheetSelectorContainer" class="hidden items-center gap-2">
+                            <label class="text-xs font-medium text-slate-600">เลือก Sheet:</label>
+                            <select id="sheetSelect" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                    </div>
+                    
+                    <p class="text-xs text-slate-500">ระบบจับคู่คอลัมน์ให้อัตโนมัติ หากชื่อคอลัมน์ใน Excel ของคุณแตกต่างออกไป สามารถเลือกปรับให้ตรงกันได้ที่นี่:</p>
+                    
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">วันที่ป่วย / เดือน / ปี</label>
+                            <select id="mapDate" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">พื้นที่ (อำเภอ/ตำบล)</label>
+                            <select id="mapLocation" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">อายุ (ปี)</label>
+                            <select id="mapAge" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">เพศ</label>
+                            <select id="mapGender" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">อาชีพ</label>
+                            <select id="mapOccupation" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">สถานะการรักษา</label>
+                            <select id="mapStatus" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-600 font-medium mb-1">จำนวนผู้ป่วย (ถ้าสรุปยอด)</label>
+                            <select id="mapCount" onchange="applyMappingAndRender()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"></select>
+                        </div>
+                        <div class="flex items-end">
+                            <button onclick="resetToSampleData()" class="w-full py-1.5 px-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium rounded-lg transition text-center">
+                                <i class="fa-solid fa-rotate-left mr-1"></i> ใช้ข้อมูลตัวอย่าง
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 2: Interactive Filters (ตัวกรองข้อมูล) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <div class="flex items-center gap-2 text-slate-800 font-heading font-semibold text-sm">
+                    <i class="fa-solid fa-filter text-teal-600"></i>
+                    <span>ตัวกรองข้อมูล (กรองผลลัพธ์แบบ Real-time)</span>
+                </div>
+                <button onclick="resetFilters()" class="text-xs text-teal-600 hover:text-teal-800 font-medium flex items-center gap-1">
+                    <i class="fa-solid fa-arrows-rotate"></i> ล้างตัวกรองทั้งหมด
+                </button>
+            </div>
+            
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">ปี พ.ศ. / ค.ศ.</label>
+                    <select id="filterYear" onchange="filterAndUpdateDashboard()" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                        <option value="ALL">ทุกปี</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">เดือนที่ป่วย</label>
+                    <select id="filterMonth" onchange="filterAndUpdateDashboard()" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                        <option value="ALL">ทุกเดือน</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">พื้นที่ (อำเภอ/ตำบล)</label>
+                    <select id="filterLocation" onchange="filterAndUpdateDashboard()" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                        <option value="ALL">ทุกพื้นที่</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">เพศ</label>
+                    <select id="filterGender" onchange="filterAndUpdateDashboard()" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                        <option value="ALL">ทุกเพศ</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">สถานะการรักษา</label>
+                    <select id="filterStatus" onchange="filterAndUpdateDashboard()" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                        <option value="ALL">ทุกสถานะ</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">ค้นหาทั่วไป</label>
+                    <div class="relative">
+                        <input type="text" id="filterSearch" oninput="filterAndUpdateDashboard()" placeholder="ค้นหาอาชีพ, พื้นที่..." class="w-full text-sm border border-slate-300 rounded-xl pl-8 pr-3 py-2 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 3: KPI Cards (ตัวชี้วัดหลัก) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- KPI 1: ผู้ป่วยสะสม -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex items-start justify-between hover:shadow-md transition">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">ผู้ป่วยสะสมทั้งหมด</p>
+                    <div class="mt-2 flex items-baseline gap-2">
+                        <h2 id="kpiTotalCases" class="text-3xl font-bold text-slate-800 font-heading">0</h2>
+                        <span class="text-sm text-slate-500">ราย</span>
+                    </div>
+                    <p id="kpiRecordCount" class="mt-1 text-xs text-teal-600 font-medium">จากข้อมูล 0 แถว</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center text-xl shrink-0">
+                    <i class="fa-solid fa-bed-pulse"></i>
+                </div>
+            </div>
+
+            <!-- KPI 2: ผู้เสียชีวิต & อัตราป่วยตาย -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex items-start justify-between hover:shadow-md transition">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">ผู้เสียชีวิต / อัตราป่วยตาย</p>
+                    <div class="mt-2 flex items-baseline gap-2">
+                        <h2 id="kpiDeaths" class="text-3xl font-bold text-rose-600 font-heading">0</h2>
+                        <span class="text-sm text-slate-500">ราย</span>
+                        <span id="kpiCFR" class="ml-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">0.00%</span>
+                    </div>
+                    <p class="mt-1 text-xs text-slate-500">Case Fatality Rate (CFR)</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl shrink-0">
+                    <i class="fa-solid fa-heart-crack"></i>
+                </div>
+            </div>
+
+            <!-- KPI 3: พื้นที่พบผู้ป่วยสูงสุด -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex items-start justify-between hover:shadow-md transition">
+                <div class="min-w-0 pr-2">
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">พื้นที่พบผู้ป่วยสูงสุด</p>
+                    <h2 id="kpiTopLocation" class="mt-2 text-xl sm:text-2xl font-bold text-slate-800 font-heading truncate" title="-">-</h2>
+                    <p id="kpiTopLocationCount" class="mt-1 text-xs text-amber-600 font-medium">จำนวน 0 ราย (0%)</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl shrink-0">
+                    <i class="fa-solid fa-location-dot"></i>
+                </div>
+            </div>
+
+            <!-- KPI 4: กลุ่มเสี่ยงหลัก (อาชีพ / อายุ) -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex items-start justify-between hover:shadow-md transition">
+                <div class="min-w-0 pr-2">
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">กลุ่มอาชีพเสี่ยงสูงสุด</p>
+                    <h2 id="kpiTopOccupation" class="mt-2 text-xl sm:text-2xl font-bold text-slate-800 font-heading truncate" title="-">-</h2>
+                    <p id="kpiTopAgeGroup" class="mt-1 text-xs text-indigo-600 font-medium">กลุ่มอายุหลัก: -</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl shrink-0">
+                    <i class="fa-solid fa-user-shield"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 4: Charts Grid (กราฟวิเคราะห์ข้อมูล) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- กราฟ 1: แนวโน้มผู้ป่วยรายเดือน (8 cols) -->
+            <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-heading font-semibold text-slate-800 text-base">แนวโน้มผู้ป่วยโรคฉี่หนูรายเดือน</h3>
+                        <p class="text-xs text-slate-500">แสดงการกระจายตัวของผู้ป่วยตามช่วงเวลา (ฤดูฝนมักพบการระบาดสูง)</p>
+                    </div>
+                    <span class="px-2.5 py-1 bg-teal-50 text-teal-700 rounded-lg text-xs font-medium">รายเดือน</span>
+                </div>
+                <div class="relative flex-grow min-h-[280px] w-full">
+                    <canvas id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <!-- กราฟ 2: สัดส่วนเพศ & สถานะการรักษา (4 cols) -->
+            <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                <div class="mb-4">
+                    <h3 class="font-heading font-semibold text-slate-800 text-base">สัดส่วนผู้ป่วยแยกตามเพศ</h3>
+                    <p class="text-xs text-slate-500">เปรียบเทียบจำนวนและร้อยละระหว่างเพศ</p>
+                </div>
+                <div class="relative flex-grow min-h-[240px] w-full flex items-center justify-center">
+                    <canvas id="genderChart"></canvas>
+                </div>
+            </div>
+
+            <!-- กราฟ 3: จำนวนผู้ป่วยแยกตามพื้นที่ (6 cols) -->
+            <div class="lg:col-span-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-heading font-semibold text-slate-800 text-base">จำนวนผู้ป่วยแยกตามพื้นที่ (10 อันดับแรก)</h3>
+                        <p class="text-xs text-slate-500">เปรียบเทียบพื้นที่ที่พบผู้ป่วยสูงสุดเพื่อวางแผนควบคุมโรค</p>
+                    </div>
+                </div>
+                <div class="relative flex-grow min-h-[300px] w-full">
+                    <canvas id="locationChart"></canvas>
+                </div>
+            </div>
+
+            <!-- กราฟ 4: กลุ่มอายุ (6 cols) -->
+            <div class="lg:col-span-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                <div class="mb-4">
+                    <h3 class="font-heading font-semibold text-slate-800 text-base">การกระจายตัวของผู้ป่วยตามกลุ่มอายุ</h3>
+                    <p class="text-xs text-slate-500">จำแนกตามช่วงวัยเพื่อประเมินกลุ่มประชากรเสี่ยง</p>
+                </div>
+                <div class="relative flex-grow min-h-[300px] w-full">
+                    <canvas id="ageChart"></canvas>
+                </div>
+            </div>
+
+            <!-- กราฟ 5: อาชีพ (12 cols) -->
+            <div class="lg:col-span-12 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                <div class="mb-4">
+                    <h3 class="font-heading font-semibold text-slate-800 text-base">สัดส่วนผู้ป่วยจำแนกตามอาชีพ</h3>
+                    <p class="text-xs text-slate-500">วิเคราะห์ปัจจัยเสี่ยงจากการประกอบอาชีพ (เช่น เกษตรกร ทำนา ทำสวน รับจ้าง)</p>
+                </div>
+                <div class="relative flex-grow min-h-[260px] w-full">
+                    <canvas id="occupationChart"></canvas>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Section 5: Data Table (ตารางแสดงข้อมูลทั้งหมดจาก Excel) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                    <h3 class="font-heading font-semibold text-slate-800 text-base flex items-center gap-2">
+                        <i class="fa-solid fa-table text-teal-600"></i>
+                        <span>ตารางข้อมูลผู้ป่วยโรคฉี่หนู (ตรงตามไฟล์ Excel)</span>
+                    </h3>
+                    <p id="tableSummaryText" class="text-xs text-slate-500 mt-0.5">แสดงรายการข้อมูลทั้งหมด</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-xs text-slate-600">แสดงแถว:</label>
+                    <select id="rowsPerPageSelect" onchange="changeRowsPerPage()" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 outline-none">
+                        <option value="10">10 แถว</option>
+                        <option value="25">25 แถว</option>
+                        <option value="50">50 แถว</option>
+                        <option value="100">100 แถว</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr id="tableHeaderRow" class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                            <!-- สร้างหัวตารางแบบ Dynamic ตามคอลัมน์ใน Excel -->
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-slate-100 text-sm text-slate-700">
+                        <!-- แสดงข้อมูลแถว -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination -->
+            <div class="p-4 border-t border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+                <div id="paginationInfo">แสดง 0 ถึง 0 จาก 0 รายการ</div>
+                <div class="flex items-center gap-1.5" id="paginationControls">
+                    <!-- ปุ่มเปลี่ยนหน้า -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer พร้อมคำแนะนำ GitHub -->
+    <footer class="bg-slate-800 text-slate-300 py-6 mt-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
+            <div>
+                <p class="font-semibold text-white text-sm">ระบบเฝ้าระวังและวิเคราะห์ข้อมูลผู้ป่วยโรคฉี่หนู (Leptospirosis Dashboard)</p>
+                <p class="text-slate-400 mt-1">ประมวลผลข้อมูลบนเบราว์เซอร์ 100% (Client-side) ปลอดภัย ไม่มีการส่งข้อมูลผู้ป่วยไปยังเซิร์ฟเวอร์ภายนอก</p>
+            </div>
+            <div class="bg-slate-700/60 border border-slate-600 rounded-xl p-3 max-w-md">
+                <p class="font-semibold text-teal-300 mb-1"><i class="fa-brands fa-github mr-1"></i> วิธีนำขึ้น GitHub Pages:</p>
+                <p class="text-slate-300 leading-relaxed">
+                    คลิกปุ่ม <strong>"โหลดไฟล์ index.html (GitHub)"</strong> ด้านบน (ระบบจะฝังข้อมูล Excel ล่าสุดลงในไฟล์ให้ด้วย) จากนั้นนำไปอัปโหลดลง GitHub Repository และเปิดใช้งาน <strong>Settings > Pages</strong> ได้ทันที
+                </p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Embedded Data Placeholder (ใช้สำหรับฝังข้อมูลเมื่อกดดาวน์โหลดไปทำ GitHub) -->
+    <script id="embedded-dataset" type="application/json">null</script>
+
+    <!-- Main Application Logic -->
+    <script>
+        // =========================================================================
+        // 1. ตัวแปรสถานะหลักของแอปพลิเคชัน (Application State)
+        // =========================================================================
+        let currentWorkbook = null;       // เก็บ Workbook ของ SheetJS
+        let rawExcelRows = [];            // ข้อมูลดิบจาก Excel (Array of Objects)
+        let excelColumns = [];            // รายชื่อคอลัมน์ทั้งหมดใน Excel
+        let normalizedData = [];          // ข้อมูลที่ผ่านการ Map คอลัมน์แล้วเพื่อใช้วิเคราะห์
+        let filteredData = [];            // ข้อมูลที่ผ่านตัวกรอง (Filters) แล้ว
+        let isUsingSampleData = true;     // สถานะว่ากำลังใช้ข้อมูลตัวอย่างหรือไม่
+        let currentFileName = "sample_leptospirosis.xlsx";
+
+        // ตัวแปร Pagination
+        let currentPage = 1;
+        let rowsPerPage = 10;
+
+        // ตัวแปรเก็บ Instance ของ Chart.js
+        let charts = {
+            trend: null,
+            gender: null,
+            location: null,
+            age: null,
+            occupation: null
+        };
+
+        // รายชื่อเดือนภาษาไทยสำหรับเรียงลำดับ
+        const THAI_MONTHS = [
+            "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+            "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
+        ];
+        const SHORT_THAI_MONTHS = [
+            "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+            "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
+        ];
+
+        // =========================================================================
+        // 2. ข้อมูลตัวอย่าง (Sample Data) สำหรับแสดงผลเริ่มต้น
+        // =========================================================================
+        const SAMPLE_DATA = [
+            { "ลำดับ": 1, "วันที่ป่วย": "2025-05-12", "อำเภอ": "เมืองขอนแก่น", "ตำบล": "ในเมือง", "อายุ": 45, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 2, "วันที่ป่วย": "2025-05-18", "อำเภอ": "พล", "ตำบล": "เมืองพล", "อายุ": 52, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 3, "วันที่ป่วย": "2025-06-04", "อำเภอ": "บ้านไผ่", "ตำบล": "ในเมือง", "อายุ": 38, "เพศ": "ชาย", "อาชีพ": "รับจ้างทั่วไป", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 4, "วันที่ป่วย": "2025-06-15", "อำเภอ": "โนนศิลา", "ตำบล": "บ้านหัน", "อายุ": 61, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "เสียชีวิต", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 5, "วันที่ป่วย": "2025-06-22", "อำเภอ": "ชุมแพ", "ตำบล": "ชุมแพ", "อายุ": 29, "เพศ": "หญิง", "อาชีพ": "เกษตรกร (ทำสวน)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 6, "วันที่ป่วย": "2025-07-03", "อำเภอ": "โนนศิลา", "ตำบล": "โนนศิลา", "อายุ": 48, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 7, "วันที่ป่วย": "2025-07-11", "อำเภอ": "น้ำพอง", "ตำบล": "น้ำพอง", "อายุ": 34, "เพศ": "ชาย", "อาชีพ": "ประมง/หาปลา", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 8, "วันที่ป่วย": "2025-07-19", "อำเภอ": "เมืองขอนแก่น", "ตำบล": "ศิลา", "อายุ": 19, "เพศ": "ชาย", "อาชีพ": "นักเรียน/นักศึกษา", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 9, "วันที่ป่วย": "2025-07-25", "อำเภอ": "พล", "ตำบล": "โจดหนองแก", "อายุ": 57, "เพศ": "หญิง", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 10, "วันที่ป่วย": "2025-08-02", "อำเภอ": "โนนศิลา", "ตำบล": "บ้านหัน", "อายุ": 42, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 11, "วันที่ป่วย": "2025-08-09", "อำเภอ": "บ้านไผ่", "ตำบล": "หนองน้ำใส", "อายุ": 65, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "เสียชีวิต", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 12, "วันที่ป่วย": "2025-08-14", "อำเภอ": "มัญจาคีรี", "ตำบล": "กุดเค้า", "อายุ": 50, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำไร่)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 13, "วันที่ป่วย": "2025-08-21", "อำเภอ": "ชุมแพ", "ตำบล": "ไชยสอ", "อายุ": 41, "เพศ": "หญิง", "อาชีพ": "รับจ้างทั่วไป", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 14, "วันที่ป่วย": "2025-08-28", "อำเภอ": "โนนศิลา", "ตำบล": "หนองปลาหมอ", "อายุ": 36, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 15, "วันที่ป่วย": "2025-09-05", "อำเภอ": "เมืองขอนแก่น", "ตำบล": "ท่าพระ", "อายุ": 55, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 16, "วันที่ป่วย": "2025-09-12", "อำเภอ": "กระนวน", "ตำบล": "หนองโก", "อายุ": 47, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำสวน)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 17, "วันที่ป่วย": "2025-09-18", "อำเภอ": "พล", "ตำบล": "ลอมคอม", "อายุ": 63, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "เสียชีวิต", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 18, "วันที่ป่วย": "2025-09-24", "อำเภอ": "บ้านแฮด", "ตำบล": "บ้านแฮด", "อายุ": 27, "เพศ": "ชาย", "อาชีพ": "รับจ้างทั่วไป", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 19, "วันที่ป่วย": "2025-10-04", "อำเภอ": "โนนศิลา", "ตำบล": "บ้านหัน", "อายุ": 49, "เพศ": "หญิง", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 20, "วันที่ป่วย": "2025-10-15", "อำเภอ": "น้ำพอง", "ตำบล": "ท่ากระเสริม", "อายุ": 53, "เพศ": "ชาย", "อาชีพ": "ประมง/หาปลา", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 21, "วันที่ป่วย": "2025-10-27", "อำเภอ": "หนองเรือ", "ตำบล": "หนองเรือ", "อายุ": 44, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 22, "วันที่ป่วย": "2025-11-08", "อำเภอ": "เมืองขอนแก่น", "ตำบล": "พระลับ", "อายุ": 31, "เพศ": "ชาย", "อาชีพ": "ค้าขาย", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 23, "วันที่ป่วย": "2025-11-19", "อำเภอ": "บ้านไผ่", "ตำบล": "บ้านลาน", "อายุ": 59, "เพศ": "หญิง", "อาชีพ": "เกษตรกร (ทำนา)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 },
+            { "ลำดับ": 24, "วันที่ป่วย": "2025-12-03", "อำเภอ": "แวงน้อย", "ตำบล": "แวงน้อย", "อายุ": 46, "เพศ": "ชาย", "อาชีพ": "เกษตรกร (ทำไร่)", "สถานะการรักษา": "หาย", "จำนวนผู้ป่วย": 1 }
+        ];
+
+        // =========================================================================
+        // 3. การเริ่มต้นระบบ (Initialization)
+        // =========================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            setupDragAndDrop();
+            
+            // ตรวจสอบว่ามีข้อมูลที่ฝังไว้ในไฟล์ (กรณีโหลดไฟล์ index.html ไปรันบน GitHub) หรือไม่
+            const embeddedScript = document.getElementById('embedded-dataset');
+            let embeddedData = null;
+            try {
+                if (embeddedScript && embeddedScript.textContent.trim() !== 'null') {
+                    embeddedData = JSON.parse(embeddedScript.textContent);
+                }
+            } catch (e) {
+                console.warn("ไม่สามารถอ่านข้อมูลที่ฝังไว้ได้:", e);
+            }
+
+            if (embeddedData && Array.isArray(embeddedData.rows) && embeddedData.rows.length > 0) {
+                isUsingSampleData = false;
+                currentFileName = embeddedData.fileName || "leptospirosis_data.xlsx";
+                loadDataset(embeddedData.rows, currentFileName, false);
+                showToast(`โหลดข้อมูล "${currentFileName}" สำเร็จ (${embeddedData.rows.length} รายการ)`, 'success');
+            } else {
+                resetToSampleData(false);
+            }
+        });
+
+        // ตั้งค่า Drag & Drop สำหรับอัปโหลดไฟล์ Excel
+        function setupDragAndDrop() {
+            const dropZone = document.getElementById('dropZone');
+            const fileInput = document.getElementById('excelFileInput');
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add('drag-active');
+                });
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove('drag-active');
+                });
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    handleFileUpload(files[0]);
+                }
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    handleFileUpload(e.target.files[0]);
+                }
+            });
+        }
+
+        // =========================================================================
+        // 4. การอ่านไฟล์ Excel ด้วย SheetJS (xlsx.js)
+        // =========================================================================
+        function handleFileUpload(file) {
+            const validExtensions = ['.xlsx', '.xls', '.csv'];
+            const fileNameLower = file.name.toLowerCase();
+            const isValid = validExtensions.some(ext => fileNameLower.endsWith(ext));
+
+            if (!isValid) {
+                showToast('กรุณาอัปโหลดไฟล์นามสกุล .xlsx, .xls หรือ .csv เท่านั้น', 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    // อ่านไฟล์ Excel โดยให้แปลงวันที่อัตโนมัติ (cellDates: true)
+                    currentWorkbook = XLSX.read(data, { type: 'array', cellDates: true });
+                    
+                    const sheetNames = currentWorkbook.SheetNames;
+                    const sheetSelectorContainer = document.getElementById('sheetSelectorContainer');
+                    const sheetSelect = document.getElementById('sheetSelect');
+
+                    if (sheetNames.length > 1) {
+                        sheetSelectorContainer.classList.remove('hidden');
+                        sheetSelectorContainer.classList.add('flex');
+                        sheetSelect.innerHTML = sheetNames.map(name => `<option value="${name}">${name}</option>`).join('');
+                        sheetSelect.onchange = () => parseSheetData(sheetSelect.value, file.name);
+                    } else {
+                        sheetSelectorContainer.classList.add('hidden');
+                        sheetSelectorContainer.classList.remove('flex');
+                    }
+
+                    parseSheetData(sheetNames[0], file.name);
+                } catch (err) {
+                    console.error(err);
+                    showToast('เกิดข้อผิดพลาดในการอ่านไฟล์ Excel กรุณาตรวจสอบไฟล์อีกครั้ง', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function parseSheetData(sheetName, fileName) {
+            const worksheet = currentWorkbook.Sheets[sheetName];
+            // แปลง Sheet เป็น JSON โดยใช้ค่า default "" สำหรับเซลล์ว่าง และ raw: false เพื่อให้อ่านวันที่/ตัวเลขได้แม่นยำ
+            const jsonRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+            if (!jsonRows || jsonRows.length === 0) {
+                showToast(`ไม่พบข้อมูลในชีต "${sheetName}"`, 'error');
+                return;
+            }
+
+            isUsingSampleData = false;
+            currentFileName = fileName;
+            loadDataset(jsonRows, fileName, true);
+        }
+
+        function resetToSampleData(notify = true) {
+            isUsingSampleData = true;
+            currentFileName = "sample_leptospirosis.xlsx";
+            document.getElementById('sheetSelectorContainer').classList.add('hidden');
+            document.getElementById('uploadedFileName').classList.add('hidden');
+            document.getElementById('excelFileInput').value = "";
+            loadDataset(SAMPLE_DATA, currentFileName, notify);
+            if (notify) {
+                showToast('สลับกลับมาใช้ข้อมูลตัวอย่างเรียบร้อยแล้ว', 'info');
+            }
+        }
+
+        // โหลดข้อมูลเข้าสู่ระบบและตั้งค่า Dropdown จับคู่คอลัมน์
+        function loadDataset(rows, fileName, notify) {
+            rawExcelRows = rows;
+            
+            // ดึงรายชื่อคอลัมน์ทั้งหมดจากทุกแถว (ป้องกันกรณีแถวแรกบางคอลัมน์ว่าง)
+            const colSet = new Set();
+            rows.forEach(row => Object.keys(row).forEach(k => colSet.add(k)));
+            excelColumns = Array.from(colSet);
+
+            // อัปเดต Badge สถานะแหล่งข้อมูล
+            const badge = document.getElementById('dataSourceBadge');
+            const fileLabel = document.getElementById('uploadedFileName');
+            if (isUsingSampleData) {
+                badge.className = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-400/20 text-amber-200 border border-amber-300/30";
+                badge.innerHTML = `<i class="fa-solid fa-database mr-1.5"></i> กำลังแสดงข้อมูลตัวอย่าง (Sample Data)`;
+            } else {
+                badge.className = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-400/25 text-emerald-100 border border-emerald-300/40";
+                badge.innerHTML = `<i class="fa-solid fa-file-circle-check mr-1.5"></i> ข้อมูลจริงจากไฟล์: ${fileName} (${rows.length.toLocaleString()} แถว)`;
+                fileLabel.textContent = `ไฟล์ที่อัปโหลด: ${fileName}`;
+                fileLabel.classList.remove('hidden');
+            }
+
+            populateColumnMappingDropdowns();
+            applyMappingAndRender();
+
+            if (notify && !isUsingSampleData) {
+                showToast(`นำเข้าข้อมูลจาก "${fileName}" สำเร็จ (${rows.length.toLocaleString()} รายการ)`, 'success');
+            }
+        }
+
+        // =========================================================================
+        // 5. ระบบจับคู่คอลัมน์อัตโนมัติ (Auto & Dynamic Column Mapping)
+        // =========================================================================
+        function populateColumnMappingDropdowns() {
+            const selects = [
+                { id: 'mapDate', keywords: ['วันที่', 'วันเริ่มป่วย', 'date', 'เดือน', 'month', 'ปี', 'year', 'ป่วย'] },
+                { id: 'mapLocation', keywords: ['อำเภอ', 'ตำบล', 'จังหวัด', 'พื้นที่', 'district', 'subdistrict', 'province', 'location', 'ที่อยู่', 'รพ'] },
+                { id: 'mapAge', keywords: ['อายุ', 'age', 'ปีเกิด'] },
+                { id: 'mapGender', keywords: ['เพศ', 'sex', 'gender'] },
+                { id: 'mapOccupation', keywords: ['อาชีพ', 'occupation', 'job', 'งาน'] },
+                { id: 'mapStatus', keywords: ['สถานะ', 'ผลการรักษา', 'การรักษา', 'ตาย', 'เสียชีวิต', 'status', 'outcome', 'result'] },
+                { id: 'mapCount', keywords: ['จำนวน', 'ยอด', 'ราย', 'count', 'cases', 'total', 'amount'] }
+            ];
+
+            selects.forEach(item => {
+                const el = document.getElementById(item.id);
+                let optionsHtml = `<option value="">-- ไม่ระบุ / ไม่มีคอลัมน์นี้ --</option>`;
+                
+                // ค้นหาคอลัมน์ที่ตรงกับ Keyword มากที่สุด
+                let matchedCol = "";
+                for (const kw of item.keywords) {
+                    const found = excelColumns.find(col => col.toLowerCase().includes(kw.toLowerCase()));
+                    if (found) {
+                        matchedCol = found;
+                        break;
+                    }
+                }
+
+                excelColumns.forEach(col => {
+                    const selected = (col === matchedCol) ? 'selected' : '';
+                    optionsHtml += `<option value="${escapeHtml(col)}" ${selected}>${escapeHtml(col)}</option>`;
+                });
+
+                el.innerHTML = optionsHtml;
+            });
+        }
+
+        // แปลงข้อมูลดิบจาก Excel ให้เป็นโครงสร้างมาตรฐานตามคอลัมน์ที่ผู้ใช้เลือก
+        function applyMappingAndRender() {
+            const colDate = document.getElementById('mapDate').value;
+            const colLoc = document.getElementById('mapLocation').value;
+            const colAge = document.getElementById('mapAge').value;
+            const colGender = document.getElementById('mapGender').value;
+            const colOcc = document.getElementById('mapOccupation').value;
+            const colStatus = document.getElementById('mapStatus').value;
+            const colCount = document.getElementById('mapCount').value;
+
+            normalizedData = rawExcelRows.map((row, index) => {
+                // 1. ประมวลผลวันที่ / เดือน / ปี
+                const rawDateVal = colDate ? row[colDate] : "";
+                const parsedDateInfo = parseFlexibleDate(rawDateVal);
+
+                // 2. พื้นที่
+                let location = colLoc && row[colLoc] !== "" ? String(row[colLoc]).trim() : "ไม่ระบุพื้นที่";
+
+                // 3. อายุ และ กลุ่มอายุ
+                let rawAge = colAge ? row[colAge] : "";
+                let ageNum = parseFloat(String(rawAge).replace(/[^\d.]/g, ''));
+                let ageGroup = getAgeGroup(ageNum);
+
+                // 4. เพศ
+                let gender = normalizeGender(colGender ? row[colGender] : "");
+
+                // 5. อาชีพ
+                let occupation = colOcc && row[colOcc] !== "" ? String(row[colOcc]).trim() : "ไม่ระบุอาชีพ";
+
+                // 6. สถานะการรักษา
+                let rawStatus = colStatus && row[colStatus] !== "" ? String(row[colStatus]).trim() : "รักษาหาย/ไม่ระบุ";
+                let isDead = checkIsDead(rawStatus);
+
+                // 7. จำนวนผู้ป่วย (ถ้าไม่มีคอลัมน์จำนวน ให้ถือว่า 1 แถว = 1 ราย)
+                let count = 1;
+                if (colCount && row[colCount] !== "" && !isNaN(Number(row[colCount]))) {
+                    count = Number(row[colCount]);
+                }
+
+                return {
+                    _rowIndex: index + 1,
+                    _raw: row, // เก็บข้อมูลต้นฉบับทุกคอลัมน์ไว้แสดงในตาราง
+                    year: parsedDateInfo.year,
+                    monthIndex: parsedDateInfo.monthIndex, // 0-11 หรือ -1
+                    monthName: parsedDateInfo.monthName,
+                    location: location,
+                    age: isNaN(ageNum) ? null : ageNum,
+                    ageGroup: ageGroup,
+                    gender: gender,
+                    occupation: occupation,
+                    status: rawStatus,
+                    isDead: isDead,
+                    count: count
+                };
+            });
+
+            populateFilterDropdowns();
+            filterAndUpdateDashboard();
+        }
+
+        // =========================================================================
+        // 6. ฟังก์ชันช่วยแปลงข้อมูล (Parsers & Normalizers)
+        // =========================================================================
+        function parseFlexibleDate(val) {
+            if (val === null || val === undefined || val === "") {
+                return { year: "ไม่ระบุปี", monthIndex: -1, monthName: "ไม่ระบุเดือน" };
+            }
+
+            // กรณีเป็น Date Object จาก SheetJS
+            if (val instanceof Date && !isNaN(val)) {
+                let y = val.getFullYear();
+                if (y < 2400) y += 543; // แปลงเป็น พ.ศ. เพื่อความเป็นเอกภาพ
+                const m = val.getMonth();
+                return { year: String(y), monthIndex: m, monthName: THAI_MONTHS[m] };
+            }
+
+            const str = String(val).trim();
+
+            // ตรวจสอบชื่อเดือนภาษาไทยในข้อความ
+            for (let i = 0; i < 12; i++) {
+                if (str.includes(THAI_MONTHS[i]) || str.includes(SHORT_THAI_MONTHS[i])) {
+                    const yearMatch = str.match(/(25\d{2}|20\d{2})/);
+                    let y = "ไม่ระบุปี";
+                    if (yearMatch) {
+                        let yNum = parseInt(yearMatch[1]);
+                        y = String(yNum < 2400 ? yNum + 543 : yNum);
+                    }
+                    return { year: y, monthIndex: i, monthName: THAI_MONTHS[i] };
+                }
+            }
+
+            // ตรวจสอบรูปแบบ YYYY-MM-DD หรือ DD/MM/YYYY
+            const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+            if (isoMatch) {
+                let y = parseInt(isoMatch[1]);
+                if (y < 2400) y += 543;
+                const m = parseInt(isoMatch[2]) - 1;
+                if (m >= 0 && m <= 11) {
+                    return { year: String(y), monthIndex: m, monthName: THAI_MONTHS[m] };
+                }
+            }
+
+            const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
+            if (dmyMatch) {
+                const m = parseInt(dmyMatch[2]) - 1;
+                let y = parseInt(dmyMatch[3]);
+                if (y < 100) y += 2500;
+                else if (y < 2400) y += 543;
+                if (m >= 0 && m <= 11) {
+                    return { year: String(y), monthIndex: m, monthName: THAI_MONTHS[m] };
+                }
+            }
+
+            // กรณีเป็นตัวเลขเดือน 1-12 ล้วนๆ
+            if (/^(1[0-2]|[1-9])$/.test(str)) {
+                const m = parseInt(str) - 1;
+                return { year: "ไม่ระบุปี", monthIndex: m, monthName: THAI_MONTHS[m] };
+            }
+
+            // ลองใช้ Date.parse มาตรฐาน
+            const parsed = new Date(str);
+            if (!isNaN(parsed)) {
+                let y = parsed.getFullYear();
+                if (y < 2400) y += 543;
+                const m = parsed.getMonth();
+                return { year: String(y), monthIndex: m, monthName: THAI_MONTHS[m] };
+            }
+
+            return { year: "ไม่ระบุปี", monthIndex: -1, monthName: str };
+        }
+
+        function getAgeGroup(age) {
+            if (isNaN(age) || age === null || age < 0) return "ไม่ระบุอายุ";
+            if (age <= 14) return "0 - 14 ปี (เด็ก)";
+            if (age <= 24) return "15 - 24 ปี (เยาวชน)";
+            if (age <= 44) return "25 - 44 ปี (วัยทำงานตอนต้น)";
+            if (age <= 59) return "45 - 59 ปี (วัยทำงานตอนปลาย)";
+            return "60 ปีขึ้นไป (ผู้สูงอายุ)";
+        }
+
+        function normalizeGender(val) {
+            if (!val) return "ไม่ระบุ";
+            const s = String(val).trim().toLowerCase();
+            if (s === 'ชาย' || s === 'ช' || s === 'm' || s === 'male' || s === '1') return "ชาย";
+            if (s === 'หญิง' || s === 'ญ' || s === 'f' || s === 'female' || s === '2') return "หญิง";
+            return String(val).trim();
+        }
+
+        function checkIsDead(statusStr) {
+            const s = statusStr.toLowerCase();
+            return s.includes('ตาย') || s.includes('เสียชีวิต') || s.includes('dead') || s.includes('death') || s.includes('expired');
+        }
+
+        // =========================================================================
+        // 7. ระบบตัวกรองข้อมูล (Filters)
+        // =========================================================================
+        function populateFilterDropdowns() {
+            const years = [...new Set(normalizedData.map(d => d.year))].sort();
+            const locations = [...new Set(normalizedData.map(d => d.location))].sort((a, b) => a.localeCompare(b, 'th'));
+            const genders = [...new Set(normalizedData.map(d => d.gender))];
+            const statuses = [...new Set(normalizedData.map(d => d.status))];
+
+            // เรียงเดือนตามปฏิทิน
+            const months = [...new Set(normalizedData.map(d => d.monthName))].sort((a, b) => {
+                const idxA = THAI_MONTHS.indexOf(a);
+                const idxB = THAI_MONTHS.indexOf(b);
+                if (idxA === -1 && idxB === -1) return a.localeCompare(b, 'th');
+                if (idxA === -1) return 1;
+                if (idxB === -1) return -1;
+                return idxA - idxB;
+            });
+
+            fillSelect('filterYear', years, 'ทุกปี');
+            fillSelect('filterMonth', months, 'ทุกเดือน');
+            fillSelect('filterLocation', locations, 'ทุกพื้นที่');
+            fillSelect('filterGender', genders, 'ทุกเพศ');
+            fillSelect('filterStatus', statuses, 'ทุกสถานะ');
+        }
+
+        function fillSelect(elementId, items, defaultLabel) {
+            const el = document.getElementById(elementId);
+            const currentVal = el.value;
+            let html = `<option value="ALL">${defaultLabel}</option>`;
+            items.forEach(item => {
+                html += `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`;
+            });
+            el.innerHTML = html;
+            if (items.includes(currentVal)) {
+                el.value = currentVal;
+            }
+        }
+
+        function resetFilters() {
+            document.getElementById('filterYear').value = 'ALL';
+            document.getElementById('filterMonth').value = 'ALL';
+            document.getElementById('filterLocation').value = 'ALL';
+            document.getElementById('filterGender').value = 'ALL';
+            document.getElementById('filterStatus').value = 'ALL';
+            document.getElementById('filterSearch').value = '';
+            filterAndUpdateDashboard();
+        }
+
+        function filterAndUpdateDashboard() {
+            const fYear = document.getElementById('filterYear').value;
+            const fMonth = document.getElementById('filterMonth').value;
+            const fLoc = document.getElementById('filterLocation').value;
+            const fGender = document.getElementById('filterGender').value;
+            const fStatus = document.getElementById('filterStatus').value;
+            const fSearch = document.getElementById('filterSearch').value.trim().toLowerCase();
+
+            filteredData = normalizedData.filter(item => {
+                if (fYear !== 'ALL' && item.year !== fYear) return false;
+                if (fMonth !== 'ALL' && item.monthName !== fMonth) return false;
+                if (fLoc !== 'ALL' && item.location !== fLoc) return false;
+                if (fGender !== 'ALL' && item.gender !== fGender) return false;
+                if (fStatus !== 'ALL' && item.status !== fStatus) return false;
+                
+                if (fSearch !== '') {
+                    // ค้นหาจากทุกคอลัมน์ในแถวนั้น
+                    const rowString = Object.values(item._raw).join(' ').toLowerCase();
+                    if (!rowString.includes(fSearch)) return false;
+                }
+                return true;
+            });
+
+            currentPage = 1;
+            updateKPICards();
+            updateAllCharts();
+            renderTable();
+        }
+
+        // =========================================================================
+        // 8. การคำนวณและแสดงผล KPI Cards
+        // =========================================================================
+        function updateKPICards() {
+            let totalCases = 0;
+            let totalDeaths = 0;
+            const locMap = {};
+            const occMap = {};
+            const ageMap = {};
+
+            filteredData.forEach(item => {
+                const c = item.count;
+                totalCases += c;
+                if (item.isDead) totalDeaths += c;
+
+                locMap[item.location] = (locMap[item.location] || 0) + c;
+                occMap[item.occupation] = (occMap[item.occupation] || 0) + c;
+                ageMap[item.ageGroup] = (ageMap[item.ageGroup] || 0) + c;
+            });
+
+            // 1. ผู้ป่วยสะสม
+            document.getElementById('kpiTotalCases').textContent = totalCases.toLocaleString();
+            document.getElementById('kpiRecordCount').textContent = `จากข้อมูลที่กรอง ${filteredData.length.toLocaleString()} แถว`;
+
+            // 2. เสียชีวิต & CFR
+            document.getElementById('kpiDeaths').textContent = totalDeaths.toLocaleString();
+            const cfr = totalCases > 0 ? ((totalDeaths / totalCases) * 100).toFixed(2) : "0.00";
+            document.getElementById('kpiCFR').textContent = `${cfr}%`;
+
+            // 3. พื้นที่สูงสุด
+            const topLoc = getTopEntry(locMap);
+            if (topLoc) {
+                const pct = totalCases > 0 ? ((topLoc.value / totalCases) * 100).toFixed(1) : 0;
+                document.getElementById('kpiTopLocation').textContent = topLoc.key;
+                document.getElementById('kpiTopLocation').title = topLoc.key;
+                document.getElementById('kpiTopLocationCount').textContent = `จำนวน ${topLoc.value.toLocaleString()} ราย (${pct}%)`;
+            } else {
+                document.getElementById('kpiTopLocation').textContent = "-";
+                document.getElementById('kpiTopLocationCount').textContent = "ไม่มีข้อมูล";
+            }
+
+            // 4. อาชีพ และ กลุ่มอายุสูงสุด
+            const topOcc = getTopEntry(occMap);
+            const topAge = getTopEntry(ageMap);
+            if (topOcc) {
+                document.getElementById('kpiTopOccupation').textContent = topOcc.key;
+                document.getElementById('kpiTopOccupation').title = topOcc.key;
+            } else {
+                document.getElementById('kpiTopOccupation').textContent = "-";
+            }
+            document.getElementById('kpiTopAgeGroup').textContent = topAge ? `กลุ่มอายุหลัก: ${topAge.key}` : "กลุ่มอายุหลัก: -";
+        }
+
+        function getTopEntry(mapObj) {
+            let maxKey = null;
+            let maxVal = -1;
+            for (const [k, v] of Object.entries(mapObj)) {
+                if (v > maxVal) {
+                    maxVal = v;
+                    maxKey = k;
+                }
+            }
+            return maxKey !== null ? { key: maxKey, value: maxVal } : null;
+        }
+
+        // =========================================================================
+        // 9. การสร้างและอัปเดตกราฟด้วย Chart.js
+        // =========================================================================
+        function updateAllCharts() {
+            Chart.defaults.font.family = "'Sarabun', sans-serif";
+            Chart.defaults.color = '#475569';
+
+            renderTrendChart();
+            renderGenderChart();
+            renderLocationChart();
+            renderAgeChart();
+            renderOccupationChart();
+        }
+
+        // กราฟ 1: แนวโน้มผู้ป่วยรายเดือน
+        function renderTrendChart() {
+            const monthCounts = new Array(12).fill(0);
+            const monthDeaths = new Array(12).fill(0);
+
+            filteredData.forEach(item => {
+                if (item.monthIndex >= 0 && item.monthIndex <= 11) {
+                    monthCounts[item.monthIndex] += item.count;
+                    if (item.isDead) {
+                        monthDeaths[item.monthIndex] += item.count;
+                    }
+                }
+            });
+
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            if (charts.trend) charts.trend.destroy();
+
+            charts.trend = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: SHORT_THAI_MONTHS,
+                    datasets: [
+                        {
+                            label: 'จำนวนผู้ป่วย (ราย)',
+                            data: monthCounts,
+                            backgroundColor: 'rgba(13, 148, 136, 0.8)',
+                            borderColor: '#0d9488',
+                            borderWidth: 1,
+                            borderRadius: 6,
+                            order: 2
+                        },
+                        {
+                            label: 'ผู้เสียชีวิต (ราย)',
+                            data: monthDeaths,
+                            type: 'line',
+                            borderColor: '#e11d48',
+                            backgroundColor: '#e11d48',
+                            borderWidth: 2.5,
+                            pointRadius: 4,
+                            tension: 0.3,
+                            order: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8 } }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // กราฟ 2: สัดส่วนเพศ
+        function renderGenderChart() {
+            const genderMap = {};
+            filteredData.forEach(item => {
+                genderMap[item.gender] = (genderMap[item.gender] || 0) + item.count;
+            });
+
+            const labels = Object.keys(genderMap);
+            const data = Object.values(genderMap);
+            const colors = labels.map(l => {
+                if (l === 'ชาย') return '#0284c7';
+                if (l === 'หญิง') return '#ec4899';
+                return '#94a3b8';
+            });
+
+            const ctx = document.getElementById('genderChart').getContext('2d');
+            if (charts.gender) charts.gender.destroy();
+
+            charts.gender = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: colors,
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '62%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { usePointStyle: true, padding: 15 } }
+                    }
+                }
+            });
+        }
+
+        // กราฟ 3: พื้นที่ (Horizontal Bar Chart Top 10)
+        function renderLocationChart() {
+            const locMap = {};
+            filteredData.forEach(item => {
+                locMap[item.location] = (locMap[item.location] || 0) + item.count;
+            });
+
+            const sorted = Object.entries(locMap)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 10);
+
+            const ctx = document.getElementById('locationChart').getContext('2d');
+            if (charts.location) charts.location.destroy();
+
+            charts.location = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sorted.map(s => s[0]),
+                    datasets: [{
+                        label: 'จำนวนผู้ป่วย (ราย)',
+                        data: sorted.map(s => s[1]),
+                        backgroundColor: '#f59e0b',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f5f9' } },
+                        y: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // กราฟ 4: กลุ่มอายุ
+        function renderAgeChart() {
+            const orderedGroups = [
+                "0 - 14 ปี (เด็ก)",
+                "15 - 24 ปี (เยาวชน)",
+                "25 - 44 ปี (วัยทำงานตอนต้น)",
+                "45 - 59 ปี (วัยทำงานตอนปลาย)",
+                "60 ปีขึ้นไป (ผู้สูงอายุ)",
+                "ไม่ระบุอายุ"
+            ];
+            const ageMap = {};
+            orderedGroups.forEach(g => ageMap[g] = 0);
+
+            filteredData.forEach(item => {
+                ageMap[item.ageGroup] = (ageMap[item.ageGroup] || 0) + item.count;
+            });
+
+            // ตัด "ไม่ระบุอายุ" ออกถ้าไม่มีข้อมูลเลย
+            const activeGroups = orderedGroups.filter(g => g !== "ไม่ระบุอายุ" || ageMap[g] > 0);
+
+            const ctx = document.getElementById('ageChart').getContext('2d');
+            if (charts.age) charts.age.destroy();
+
+            charts.age = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: activeGroups.map(g => g.split(' (')[0]), // แสดงช่วงอายุสั้นๆ บนแกน X
+                    datasets: [{
+                        label: 'จำนวนผู้ป่วย (ราย)',
+                        data: activeGroups.map(g => ageMap[g]),
+                        backgroundColor: '#6366f1',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                title: (items) => activeGroups[items[0].dataIndex]
+                            }
+                        }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // กราฟ 5: อาชีพ
+        function renderOccupationChart() {
+            const occMap = {};
+            filteredData.forEach(item => {
+                occMap[item.occupation] = (occMap[item.occupation] || 0) + item.count;
+            });
+
+            const sorted = Object.entries(occMap)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 12);
+
+            const ctx = document.getElementById('occupationChart').getContext('2d');
+            if (charts.occupation) charts.occupation.destroy();
+
+            charts.occupation = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sorted.map(s => s[0]),
+                    datasets: [{
+                        label: 'จำนวนผู้ป่วย (ราย)',
+                        data: sorted.map(s => s[1]),
+                        backgroundColor: '#10b981',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // =========================================================================
+        // 10. ตารางข้อมูล (Data Table) และ Pagination
+        // =========================================================================
+        function renderTable() {
+            const thead = document.getElementById('tableHeaderRow');
+            const tbody = document.getElementById('tableBody');
+
+            // สร้างหัวตารางตามคอลัมน์จริงใน Excel
+            thead.innerHTML = excelColumns.map(col => 
+                `<th class="py-3 px-4 whitespace-nowrap">${escapeHtml(col)}</th>`
+            ).join('');
+
+            const totalRows = filteredData.length;
+            const totalPages = Math.ceil(totalRows / rowsPerPage) || 1;
+            if (currentPage > totalPages) currentPage = totalPages;
+
+            const startIndex = (currentPage - 1) * rowsPerPage;
+            const endIndex = Math.min(startIndex + rowsPerPage, totalRows);
+            const pageData = filteredData.slice(startIndex, endIndex);
+
+            document.getElementById('tableSummaryText').textContent = 
+                `แสดงข้อมูลที่ผ่านตัวกรอง ${totalRows.toLocaleString()} รายการ (จากทั้งหมด ${normalizedData.length.toLocaleString()} รายการ)`;
+
+            if (pageData.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="${excelColumns.length}" class="py-10 text-center text-slate-400">
+                            <i class="fa-solid fa-folder-open text-3xl mb-2 block"></i>
+                            ไม่พบข้อมูลที่ตรงกับเงื่อนไขการค้นหา
+                        </td>
+                    </tr>`;
+            } else {
+                tbody.innerHTML = pageData.map(item => {
+                    const rowCells = excelColumns.map(col => {
+                        let cellVal = item._raw[col];
+                        if (cellVal instanceof Date && !isNaN(cellVal)) {
+                            cellVal = cellVal.toLocaleDateString('th-TH');
+                        }
+                        const strVal = cellVal !== undefined && cellVal !== null ? String(cellVal) : "";
+                        
+                        // ไฮไลต์สถานะเสียชีวิตให้เห็นชัดเจน
+                        if (checkIsDead(strVal)) {
+                            return `<td class="py-3 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">${escapeHtml(strVal)}</span></td>`;
+                        }
+                        return `<td class="py-3 px-4 whitespace-nowrap">${escapeHtml(strVal)}</td>`;
+                    }).join('');
+                    return `<tr class="hover:bg-teal-50/40 transition">${rowCells}</tr>`;
+                }).join('');
+            }
+
+            // อัปเดตข้อมูล Pagination
+            const showingFrom = totalRows === 0 ? 0 : startIndex + 1;
+            document.getElementById('paginationInfo').textContent = 
+                `แสดง ${showingFrom.toLocaleString()} ถึง ${endIndex.toLocaleString()} จาก ${totalRows.toLocaleString()} รายการ`;
+
+            renderPaginationButtons(totalPages);
+        }
+
+        function renderPaginationButtons(totalPages) {
+            const container = document.getElementById('paginationControls');
+            let html = '';
+
+            html += `<button onclick="goToPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none">ก่อนหน้า</button>`;
+
+            // แสดงเลขหน้าแบบย่อ
+            let startPage = Math.max(1, currentPage - 2);
+            let endPage = Math.min(totalPages, startPage + 4);
+            if (endPage - startPage < 4) startPage = Math.max(1, endPage - 4);
+
+            for (let i = startPage; i <= endPage; i++) {
+                const activeClass = i === currentPage 
+                    ? 'bg-teal-600 text-white border-teal-600 font-semibold' 
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100';
+                html += `<button onclick="goToPage(${i})" class="px-3 py-1.5 rounded-lg border ${activeClass}">${i}</button>`;
+            }
+
+            html += `<button onclick="goToPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none">ถัดไป</button>`;
+
+            container.innerHTML = html;
+        }
+
+        function goToPage(page) {
+            currentPage = page;
+            renderTable();
+        }
+
+        function changeRowsPerPage() {
+            rowsPerPage = parseInt(document.getElementById('rowsPerPageSelect').value);
+            currentPage = 1;
+            renderTable();
+        }
+
+        // =========================================================================
+        // 11. การส่งออกไฟล์ (Export Excel & Download index.html สำหรับ GitHub)
+        // =========================================================================
+        
+        // ดาวน์โหลดไฟล์ Excel ตัวอย่าง
+        function downloadSampleExcel() {
+            const ws = XLSX.utils.json_to_sheet(SAMPLE_DATA);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "ผู้ป่วยโรคฉี่หนู");
+            XLSX.writeFile(wb, "ตัวอย่างข้อมูลผู้ป่วยโรคฉี่หนู.xlsx");
+            showToast('ดาวน์โหลดไฟล์ตัวอย่าง Excel เรียบร้อยแล้ว', 'success');
+        }
+
+        // ส่งออกข้อมูลที่ผ่านการกรองแล้วเป็น Excel
+        function exportFilteredDataToExcel() {
+            if (filteredData.length === 0) {
+                showToast('ไม่มีข้อมูลสำหรับส่งออก', 'error');
+                return;
+            }
+            const exportRows = filteredData.map(item => item._raw);
+            const ws = XLSX.utils.json_to_sheet(exportRows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "รายงานผู้ป่วยโรคฉี่หนู");
+            XLSX.writeFile(wb, `รายงานโรคฉี่หนู_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            showToast(`ส่งออกข้อมูล ${exportRows.length.toLocaleString()} รายการเป็น Excel สำเร็จ`, 'success');
+        }
+
+        // ดาวน์โหลดไฟล์ index.html ที่พร้อมอัปโหลดขึ้น GitHub Pages (ฝังข้อมูลล่าสุดลงไปด้วย)
+        function downloadHtmlForGithub() {
+            try {
+                // ทำสำเนา DOM ปัจจุบัน
+                const docClone = document.documentElement.cloneNode(true);
+                
+                // ล้าง Canvas ที่ถูกเรนเดอร์ไปแล้วใน Clone เพื่อไม่ให้ซ้อนทับเมื่อเปิดใหม่
+                const canvases = docClone.querySelectorAll('canvas');
+                canvases.forEach(c => {
+                    c.removeAttribute('style');
+                    c.removeAttribute('width');
+                    c.removeAttribute('height');
+                });
+
+                // ลบ Toast ที่ค้างอยู่
+                const toastContainer = docClone.querySelector('#toastContainer');
+                if (toastContainer) toastContainer.innerHTML = '';
+
+                // ฝังข้อมูลปัจจุบัน (ไม่ว่าจะเป็นข้อมูลตัวอย่างหรือไฟล์ Excel ที่ผู้ใช้อัปโหลด) ลงในแท็ก <script id="embedded-dataset">
+                const embeddedScript = docClone.querySelector('#embedded-dataset');
+                if (embeddedScript) {
+                    const payload = {
+                        fileName: currentFileName,
+                        rows: rawExcelRows
+                    };
+                    embeddedScript.textContent = JSON.stringify(payload);
+                }
+
+                const fullHtml = "<!DOCTYPE html>\n" + docClone.outerHTML;
+                const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'index.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showToast('ดาวน์โหลดไฟล์ index.html พร้อมข้อมูลล่าสุดเรียบร้อย! นำไปอัปโหลดขึ้น GitHub ได้เลย', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('เกิดข้อผิดพลาดในการสร้างไฟล์ HTML', 'error');
+            }
+        }
+
+        // =========================================================================
+        // 12. ฟังก์ชันเสริม (Utilities)
+        // =========================================================================
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            
+            let bgClass = 'bg-slate-800 text-white';
+            let icon = 'fa-circle-info text-sky-400';
+            if (type === 'success') {
+                bgClass = 'bg-teal-900 text-white border border-teal-700';
+                icon = 'fa-circle-check text-emerald-400';
+            } else if (type === 'error') {
+                bgClass = 'bg-rose-900 text-white border border-rose-700';
+                icon = 'fa-circle-exclamation text-rose-400';
+            }
+
+            toast.className = `${bgClass} px-4 py-3 rounded-xl shadow-lg text-sm flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto max-w-md`;
+            toast.innerHTML = `<i class="fa-solid ${icon} text-base shrink-0"></i><span>${escapeHtml(message)}</span>`;
+            
+            container.appendChild(toast);
+            
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+    </script>
+</body>
+</html>
